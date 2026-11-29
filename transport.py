@@ -802,6 +802,7 @@ class MqttTransport(Transport):
         self._buf = b''
         self._client = None
         self._learned = threading.Event()
+        self._seen = set()  # non-matching hostnames, for the discovery error
         self._subscribed = threading.Event()
         self._connect_rc = None
         self._echo = threading.Condition()
@@ -848,12 +849,15 @@ class MqttTransport(Transport):
                                   f"{self.discover_timeout:g} s ({self._connect_rc or 'no reply'})")
         # learn the device hostname from its log stream (needed to address the command topic)
         if not self._learned.wait(self.discover_timeout):
-            if self.device:
-                logger.warning("no log seen on %s*%s*; assuming hostname=%r",
-                               self.LOG_ROOT, self.device, self.device)
+            seen = ", ".join(sorted(self._seen)) or "none"
+            if self.device and (self.device.lower() != "fugu" or not self.writable):
+                logger.warning("no log seen on %s*%s*; assuming hostname=%r (seen: %s)",
+                               self.LOG_ROOT, self.device, self.device, seen)
                 self.hostname = self.device
             else:
-                raise RuntimeError(f"no device publishing under {self.LOG_ROOT}")
+                self.close()
+                raise RuntimeError(f"no hostname matching {self.device!r} under {self.LOG_ROOT} within "
+                                   f"{self.discover_timeout:g} s (seen: {seen}); pass the device name")
 
     def _on_message(self, _client, _userdata, msg):
         parts = msg.topic.split("/")
@@ -861,6 +865,8 @@ class MqttTransport(Transport):
             return
         hostname = parts[2]
         if self.device.lower() not in hostname.lower():
+            if len(self._seen) < 16:
+                self._seen.add(hostname)
             return
         if self.hostname is None:
             self.hostname = hostname
