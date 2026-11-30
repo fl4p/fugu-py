@@ -21,7 +21,7 @@ def _is_secret(k: str) -> bool:
 
 
 def mask_secrets(s: str) -> str:
-    """The firmware's masked form of a console line (src/etc/con_guard.h secretCut), as it appears in
+    """The firmware's masked form of a console line (src/console/con_guard.h secretCut), as it appears in
     the OK/ERR marker and in logs: the secret part becomes '***'."""
     ws = " \t"
     k = s.lstrip("#" + ws)

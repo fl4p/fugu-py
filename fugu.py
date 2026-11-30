@@ -401,13 +401,13 @@ class FuguDevice:
         both much faster and strictly more correct.
 
         THE FIRMWARE ALREADY FADES. `dc` sets `mppt.manualTarget`
-        (fugu-mppt-firmware `src/cli.cpp:166`), which is persistent -- "survives backoff,
-        cleared only by dc 0" (`src/mppt.h:180`) -- and `updateManual()` walks the duty toward
-        it one `rampStep` per call (`src/mppt.cpp:402`):
+        (fugu-mppt-firmware `src/console/cli.cpp`), which is persistent -- "survives backoff,
+        cleared only by dc 0" (`src/control/mppt.h`) -- and `updateManual()` walks the duty toward
+        it one `rampStep` per call (`src/control/mppt.cpp`):
 
             rampStep = max(1, round(pwmMaxDriver / 512))          # 8 counts at pwmMaxDriver=4071
 
-        `updateManual()` runs on every new ADC sample (`src/main.cpp:942`), and the telemetry
+        `updateManual()` runs on every new ADC sample (`src/main.cpp`), and the telemetry
         line reports 1699 sps, so the device fades at ~13600 counts/s. The host ramp here moves
         20 counts per BLE write, and a write measured ~115 ms on this bench (668 `dc` writes at
         8-9/s in one session), i.e. ~174 counts/s. So stepping from the host made every ramp
