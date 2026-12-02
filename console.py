@@ -34,9 +34,9 @@ def mask_secrets(s: str) -> str:
     if q < len(k) and k[q] == "=" and _is_secret(k[:i]):
         return s[:len(s) - len(k) + q + 1] + "***"
     cut = -1
-    w = s.lower().find("wifi-add")
-    if w >= 0:
-        c = s.find(":", w + 8)
+    w = re.search(r"wifi-add|wifi[ \t]+add(?=[ \t])", s, re.I)  # `wifi-add` or `wifi add`
+    if w:
+        c = s.find(":", w.end())
         if c >= 0:
             cut = c + 1
     u = s.find("://")
