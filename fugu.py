@@ -530,7 +530,9 @@ class FuguDevice:
             self.write('wifi off\n')
 
     def wifi_add(self, ssid, password):
-        self.command_ack('wifi-add %s:%s' % (ssid, password))
+        # firmware before 2026-12-03 only knows `wifi-add`, and rejects `wifi add`
+        if not self.console.command('wifi add %s:%s' % (ssid, password)).ok:
+            self.command_ack('wifi-add %s:%s' % (ssid, password))
 
     def write(self, cmd: str):
         self.transport.write(cmd.encode('utf-8'))
