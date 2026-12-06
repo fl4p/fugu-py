@@ -13,7 +13,7 @@ import time
 from math import nan
 from typing import Optional, Literal, Union
 
-from .console import Console
+from .console import Console, mask_secrets
 from .transport import SocketTransport, Transport, SerialTransport
 from .util import get_logger
 
@@ -531,8 +531,11 @@ class FuguDevice:
 
     def wifi_add(self, ssid, password):
         # firmware before 2026-12-03 only knows `wifi-add`, and rejects `wifi add`
-        if not self.console.command('wifi add %s:%s' % (ssid, password)).ok:
+        r = self.console.command('wifi add %s:%s' % (ssid, password))
+        if r.rejected:
             self.command_ack('wifi-add %s:%s' % (ssid, password))
+        elif not r.ok:
+            raise Exception("no reply to 'wifi add'")
 
     def write(self, cmd: str):
         self.transport.write(cmd.encode('utf-8'))
@@ -545,7 +548,7 @@ class FuguDevice:
             logger.info(self.prefix + 'Never received anything')
         for l in reply:
             logger.warning(self.prefix + 'Ser: %s', l)
-        raise Exception(f"unexpected serial response for command '{cmd}'")
+        raise Exception(f"unexpected serial response for command '{mask_secrets(cmd)}'")
 
     def sync_rect_enable(self, state: Union[bool, Literal['forced']]):
         if state == 'forced':
@@ -568,7 +571,7 @@ class FuguDevice:
             return reply
         for l in reply:
             logger.warning(self.prefix + 'Ser: %s', l)
-        raise Exception(f"unexpected serial response for command '{cmd}'")
+        raise Exception(f"unexpected serial response for command '{mask_secrets(cmd)}'")
 
     # --- tracker / converter -------------------------------------------------------------------
 
