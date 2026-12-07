@@ -90,6 +90,8 @@ class SocketTransport(Transport):
         self.sock = None
         self.is_telnet = is_telnet
         self.t_last_comm = time.time()
+        self._why = "not connected"
+        self._rx = False
 
     def open(self):
         # fresh socket every time so open() can be used to reconnect after a drop
@@ -109,6 +111,7 @@ class SocketTransport(Transport):
                     pass
         logger.debug('connecting to %s:%u', *self.addr)
         self.sock.connect(self.addr)
+        self._why, self._rx = "closed", False
         self.t_last_comm = time.time()
         logger.debug('connected to %s:%u', *self.addr)
 
@@ -122,14 +125,23 @@ class SocketTransport(Transport):
             self.sock.close()
             self.sock = None
 
+    def _closed(self):
+        return ConnectionError(f"{self.addr[0]}:{self.addr[1]}: {self._why}")
+
     def read(self):
+        s = self.sock
+        if s is None:
+            raise self._closed()
         try:
-            r = self.sock.recv(1024)
+            r = s.recv(1024)
             if not r:
+                self._why = "peer hung up" + ("" if self._rx else " before sending anything"
+                                              + (" (telnet serves one client at a time)" if self.is_telnet else ""))
                 # recv()==b'' on a connected stream socket is EOF (peer sent FIN).
                 # Tear down so callers stop polling and the reader thread exits.
                 self.close()
                 return b''
+            self._rx = True
             self.t_last_comm = time.time()
             if time.time() - self.t_last_comm > 1:
                 # check conn health
@@ -150,7 +162,10 @@ class SocketTransport(Transport):
             raise
 
     def write(self, data):
-        i = self.sock.send(data)
+        s = self.sock
+        if s is None:
+            raise self._closed()
+        i = s.send(data)
         if i > 0:
             self.t_last_comm = time.time()
         return i
