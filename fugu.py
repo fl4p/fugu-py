@@ -786,8 +786,8 @@ class FuguDevice:
         established, and neither ever falls back to a guess.
 
         `role` is the RUNNING role as the gate driver has it, from the firmware's `wsync role=`
-        line -- not `converter.conf::sync_role`, which is read once at boot and can be edited
-        live. Firmware predating that line yields None, i.e. unverified, because a leader counts
+        line -- not `sync.conf::wired_role` (`converter.conf::sync_role` before the sync.conf merge), which is
+        read once at boot and can be edited live. Firmware predating that line yields None, i.e. unverified, because a leader counts
         its own outgoing pulse at exactly pwm_freq and is otherwise indistinguishable from a
         locked follower."""
         try:
@@ -811,7 +811,7 @@ class FuguDevice:
         PCNT diagnostic. On a follower that is the leader's incoming pulse, on a leader its own
         outgoing one.
 
-        None means *not measured* (sync_role=none, firmware built without WSYNC, command
+        None means *not measured* (wired_role=none, firmware built without WSYNC, command
         rejected) -- distinct from 0.0, which means the counter ran and the pin was silent."""
         return self._wsync_probe()[1]
 
