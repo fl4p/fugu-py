@@ -34,7 +34,7 @@ MAX_RECORD = 4096   # device raw cap is 2 KB (tamp worst case ~2.4 KB); tight bo
 PMA2_MAGIC = b'PMA2'
 PMA2_MAX_EVENTS = 512
 PMA2_MAX_PREFIX = 4096
-PMA2_MAX_UNION = 32
+PMA2_MAX_UNION = 60   # version 1: <= 32 fields, one presence word; 2: 33..60, ceil(n/32) words
 PMA2_MAX_ROWS = 128
 PMA2_MAX_SID = 4096
 PMA2_MAX_PACKET = 8192
@@ -98,7 +98,7 @@ def decode_packet(payload):
     end = len(data) - 4
     pos = 4
     version = data[pos]; pos += 1
-    if version != 1:
+    if version not in (1, 2):
         raise ValueError(f'PMA2 unsupported version {version}')
     events, pos = _read_varint_strict(data, pos, end)
     if not 1 <= events <= PMA2_MAX_EVENTS:
@@ -122,8 +122,9 @@ def decode_packet(payload):
     if not pr.eof():
         raise ValueError('PMA2 common prefix has trailing bytes')
     union_count, pos = _read_varint_strict(data, pos, end)
-    if not 1 <= union_count <= PMA2_MAX_UNION:
+    if not (1 <= union_count <= 32 if version == 1 else 32 < union_count <= PMA2_MAX_UNION):
         raise ValueError('PMA2 invalid union field count')
+    lead = 2 + (union_count + 31) // 32  # timestamp lo/hi + presence words
     union = []
     seen = set()
     for _ in range(union_count):
@@ -162,8 +163,8 @@ def decode_packet(payload):
     shard = data[pos:end]
     if not shard:
         raise ValueError('PMA2 missing MTP2 shard')
-    # The first three columns are timestamp low/high and a 32-bit presence mask.
-    cols = [('__tslo', 7), ('__tshi', 7), ('__present', 7)] + [(str(sid), dt) for sid, dt in union]
+    # Leading columns: timestamp low/high, then the presence mask in 32-bit words.
+    cols = [('__tslo', 7), ('__tshi', 7)] + [('__present%d' % i, 7) for i in range(lead - 2)] + [(str(sid), dt) for sid, dt in union]
     data_count = sum(item is None for item in descriptors)
     shard_rows, shard_cols = pmini.inspect(shard)
     if not 1 <= data_count <= PMA2_MAX_ROWS or shard_rows != data_count or shard_cols != len(cols):
@@ -180,21 +181,22 @@ def decode_packet(payload):
             raw += item
             continue
         row = words[row_index]; row_index += 1
-        lo, hi, present = row[:3]
+        lo, hi = row[:2]
+        present = sum(w << (32 * i) for i, w in enumerate(row[2:lead]))
         valid_mask = (1 << len(union)) - 1
         if present & ~valid_mask:
             raise ValueError('PMA2 presence mask has unknown field bits')
-        if any(row[3 + bit] for bit in range(len(union)) if not present & (1 << bit)):
+        if any(row[lead + bit] for bit in range(len(union)) if not present & (1 << bit)):
             raise ValueError('PMA2 absent field word is nonzero')
         timestamp = lo | (hi << 32)
         frame = bytearray(prefix)
         for bit, (sid, dt) in enumerate(union):
             if present & (1 << bit):
                 width = DT[dt][1]
-                if row[3 + bit] >> (8 * width):
+                if row[lead + bit] >> (8 * width):
                     raise ValueError('PMA2 field word overflows its datatype')
                 frame += _encode_varint(sid)
-                frame += struct.pack('<I', row[3 + bit])[:width]
+                frame += struct.pack('<I', row[lead + bit])[:width]
         frame.append(0)
         frame += _encode_varint(timestamp)
         raw += _encode_varint(len(frame)) + frame
